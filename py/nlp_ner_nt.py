@@ -120,7 +120,10 @@ class nt_parser_t:
 
         def make(tag, *cols):
             def cb(path, tag):
-                self.add_word(''.join(path), tag)
+                w = ''.join(path)
+                if w in {'大陆'}:
+                    return
+                self.add_word(w, tag)
 
             if len(cols) > 1:
                 uni.make_str_combs(cb, tag, *cols)
@@ -154,10 +157,11 @@ class nt_parser_t:
         make(types.tags_NA, list('新老大小东西南北钢附'), nums_mix)
         make(types.tags_NS, alphabet, list('0123456789') + [''], ['区', '块', '栋', '幢', '座', '楼', '小区', '社区'])
         make(types.tags_NU, alphabet, [''])
+        make(types.tags_NU, nums_11_200ls, ['家', ])
         make(types.tags_NS, list('GSXYC'), nums_100_800, ['线', ''])
         make(types.tags_NU, mix(nums_mix, nums_11_200ls, nums_11_200us, nums_1_250), list('#号號户轮块度角毛分秒吨届座级期船元克天年℃°'))
         make(types.tags_NS, ['第', ''], mix(nums_mix, nums_11_30lxs, nums_11_100ls, nums_11_100us, nums_1_250), list('#大支') + [''],
-             '公里|经路|纬路|经街|纬街|马路|路段|矿区|社区|组村|队组|组组|职高|职中|层楼|门面|单元|号楼|号渠|号院子|院子|号铺子|铺子|组团|号井|街区'.split('|') + list(
+             '公里|经路|纬路|经街|纬街|马路|路段|矿区|社区|组村|队组|组组|职高|职中|层楼|门面|单元|号楼|号轮|号渠|号院子|院子|号铺子|铺子|组团|号井|街区'.split('|') + list(
                  '职委米道路弄街口里亩线层楼栋幢段桥井闸渠河沟江坝村区片门台田居营连排'))
         make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us, nums_1_250), ['', '号', '號'], list('团校院馆局矿场社所部处店园摊厂铺站园亭厅仓库队组'))
         make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), ['', '号', '號'], '营部|包房|仓库|站台|库区|库房|校区|摊挡|摊点|摊位|店铺'.split('|'))
@@ -447,7 +451,7 @@ class nt_parser_t:
 
             if bi is None or ei is None:
                 return bi, ei, False
-            
+
             for i in range(bi + 1, ei + 1):
                 pseg = segs[i - 1]
                 if pseg[2] & {types.NM, types.NO, types.NB}:
@@ -793,6 +797,8 @@ class nt_parser_t:
                     pseg = rst[i - 1] = (pseg[0], pseg[1], types.tags_NU)
                 else:
                     pseg = rst[i - 1] = (pseg[0], pseg[1], types.tags_NN)
+            elif types.NO in pseg[2]:
+                pseg = rst[i - 1] = (pseg[0], pseg[1], types.tags_NM)
 
             if seg[2] & {types.NA, types.NH}:
                 if seg[1] - seg[0] == 1 and line_txt[seg[0]:seg[1]] in nnp.num_cn:
@@ -800,12 +806,17 @@ class nt_parser_t:
                 else:
                     seg = rst[i] = (seg[0], seg[1], types.tags_NN)
 
+            if types.NO in seg[2]:  # NO转化为NM,进行主体特征的归一化
+                seg = rst[i] = (seg[0], seg[1], types.tags_NM)
+                i += 1
+                continue
+
             if (seg[1] - seg[0] == 1 or pseg[1] - pseg[0] == 1) and not pseg[2] & seg[2] & {types.NU}:
                 i += 1  # 不主动合并单字
                 continue
 
             # 前后相同类型分段进行合并
-            if pseg[2] & seg[2] and not seg[2] & {types.NO, types.NB, types.NM}:
+            if pseg[2] & seg[2] and not seg[2] & {types.NO, types.NB, types.NM, types.NS}:
                 rst[i - 1] = (pseg[0], seg[1], seg[2])
                 rst.pop(i)  # 向前合并,丢弃当前段
             else:
@@ -932,6 +943,10 @@ class nt_parser_t:
                         pos += 2
                         continue
 
+                if nseg[1] - nseg[0] >= 4 and nseg[2] & {types.NS, types.NZ} and seg[1] - seg[0] == 2 and seg[0] - nseg[0] == 1 and not nnp.find_right(segs, seg, pos + 2):
+                    segs.pop(pos)  # "心花|中心花园",丢弃前段
+                    rc += 1
+                    continue
             pos += 1
 
         return rc
@@ -1154,12 +1169,11 @@ class nt_parser_t:
                         return False  # 不记录 '医院/院' 末尾的单字
         return True
 
-    def split(self, txt, mres=None, pres=None, fp_dbg=None, nres=None):
-        '''在txt中拆分可能的组份段落
+    def match(self, txt, mres=None):
+        '''对txt进行词表预匹配
             mres - 记录参与匹配的原始词汇列表
             pres - 记录预处理后的词汇列表
-            nres - 记录最佳路径结果词汇列表
-            返回值:分段列表nres,含有待处理的交叉分段
+            返回值:对原始匹配结果预处理后的匹配列表
                 [(b,e,{types})]
         '''
 
@@ -1189,8 +1203,17 @@ class nt_parser_t:
         # 按词典进行完全匹配
         segs = self.matcher.do_check(txt, mode=rec_ex)
         self._clean_drop(segs, txt)  # 进行无效匹配结果的丢弃
-        if pres is not None and isinstance(pres, list):
-            pres.extend(segs)  # 记录预处理后的结果
+        return segs
+
+    def split(self, txt, segs=None, fp_dbg=None, nres=None):
+        '''对txt拆分可能的组份段落
+            segs - txt对应的匹配分段列表
+            nres - 记录最佳路径结果词汇列表
+            返回值:分段列表nres,含有待处理的交叉分段
+                [(b,e,{types})]
+        '''
+        if segs is None:
+            segs = self.match(txt)
 
         # 根据匹配结果查找最佳nt路径
         nres = nnp.find_nt_paths(txt, segs, fp_dbg, nres)

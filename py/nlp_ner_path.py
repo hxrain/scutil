@@ -134,7 +134,7 @@ class tree_paths_t:
         # 根据分段类型得到积分标准
         txt_len = len(txt)
         # NT尾缀单字特征集合
-        ext_tail_chars = {'城', '店', '馆', '站', '庄', '市', '台', '行', '堂', '苑', '房', '铺', '间', '园', '厅', '所', '院', '部', '委', '府', '协', '办', '处', '矿', '厂', '场',
+        ext_tail_chars = {'城', '店', '馆', '站', '庄', '市', '台', '行', '堂', '苑', '房', '铺', '间', '厅', '所', '院', '部', '委', '府', '协', '办', '处', '矿', '厂', '场',
                           '柜', '家', '坊', '屋', '社', '吧', '会', '汇', '廊', '轩', '阁', '点', '亭', '楼', '乐', '荘', '班', '局', '栈', '室', '棚', '寺', '摊', '舍', '团', '库',
                           '校', '斋', '队', '仓', '科', '宫', '床', '档', '户', '组', '区', '段', '位', '池', '圃', '堡', '挡', '莊', '都', '界', '埸', '港', '塘', '居', '座',
                           '肆', '全', '盟', '坞', '营', '舫', '宴', '窑', '带', '邨', '庫', '宿', '寓', '龙'}
@@ -148,9 +148,9 @@ class tree_paths_t:
 
             if cseg_len >= 6 and not cseg[2] & {types.NO, types.NM, types.NB}:
                 csegt += 1  # 足够长的特定类别分段,升分级
-            elif cseg_len >= 4 and cseg[2] & {types.NN, }:
+            elif cseg_len >= 4 and cseg[2] & {types.NN, types.NH}:
                 csegt += 1  # 足够长的特定类别分段,升分级
-            elif 2 <= cseg_len <= 3 and cseg[2] & {types.NO, types.NM, types.NB}:
+            elif (2 <= cseg_len <= 3 or txt[cseg[0]:cseg[0] + 2] in {'中心'}) and cseg[2] & {types.NO, types.NM, types.NB}:
                 csegt += 1
             elif cseg[2] & {types.NZ} and ((cseg_len == 3 and pseg[1] - cseg[0] == 1) or txt[cseg[0]:cseg[0] + 2] in {'市场'}):
                 csegt += 1
@@ -235,7 +235,7 @@ class tree_paths_t:
                     ns = (nseg_len - 1) * nsegt - 1
                     # st = min(tree_paths_t.score_maps[types.tag(seg[2])], tree_paths_t.score_maps[types.tag(nseg[2])])
                     # ns = ts_len * st - seg_len * segt - 1
-                elif ts_len >= 3 and (types.NU in seg[2] or (types.NA in seg[2] and txt[seg[0] in num_chars])) and nseg[2] & {types.NB, types.NO}:
+                elif ts_len >= 3 and (types.NU in seg[2] or (types.NA in seg[2] and txt[seg[0]] in num_chars)) and nseg[2] & {types.NB, types.NO, }:
                     ds = 0  # 特定双段相交不扣分:NU&(NB,NO)
                     if nidx is None and (txt[nseg[0]] in {'分'} or types.NA in seg[2]):
                         ds = 2  # 后期合并时,特殊情况要求分开
@@ -268,7 +268,7 @@ class tree_paths_t:
                     else:
                         ds = 1  # '龙镇|镇英'后面不是MOB,扣分
                         ns = nsegt - 3  # 特定交叉单字少给分
-                elif 2 <= nseg_len <= 3 and seg_len == 2 and seg[2] & {types.NU, types.NA, types.NN, types.NH} and nseg[2] & {types.NO, types.NM}:
+                elif 2 <= nseg_len <= 4 and seg_len == 2 and seg[2] & {types.NU, types.NA, types.NN, types.NH} and nseg[2] & {types.NO, types.NM}:
                     ds = 2 if nidx is None else 0  # 在后期合并判断时,要求分隔开;在前期路径分析时,允许合并
                     if txt[seg[0]] in num_chars:
                         ns = nseg_len * nsegt - seg_len * segt + 3
@@ -294,11 +294,14 @@ class tree_paths_t:
         else:  # 前后相邻
             if nseg_len == 1 and seg_len <= 4 and types.NO in nseg[2] and pseg[1] <= seg[0]:
                 # 前段非交叉,当前段单字尾缀合并的时候,重新整体计算
-                ns = (nseg[1] - seg[0]) * nsegt - seg_len * segt
+                if seg[2] & {types.NA, types.NU} and txt[seg[1] - 1] == '分':
+                    ns = None
+                else:
+                    ns = (nseg[1] - seg[0]) * nsegt - seg_len * segt
             elif nseg_len == 2 and nseg[2] & {types.NO, types.NM} and txt[seg[0]] in num_chars and left_seg(segs, nidx, nseg[0] - 1, nseg[1], {types.NO, types.NM}):
                 ns = nseg_len * nsegt + 2  # 七彩|花坊,彩花坊,让前者出线
             # elif seg_len <= 2 and txt[seg[1] - 1] not in tree_paths_t.std_ns_tails and txt[nseg[0]] in tree_paths_t.std_ns_tails:
-            elif seg_len <= 2 and txt[nseg[0]] in tree_paths_t.std_ns_tails:
+            elif seg_len <= 2 and txt[nseg[0]] in tree_paths_t.std_ns_tails and not nseg[2] & {types.NO, types.NM, types.NB}:
                 if left_seg(segs, nidx, seg[0], nseg[0] + 1, types.tags_NS):
                     if nseg[2] & {types.NH, }:
                         ds = 1  # '迎泽|区羲',模式不推荐; '迎泽区|区羲'模式允许
