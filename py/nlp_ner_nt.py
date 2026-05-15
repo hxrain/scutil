@@ -162,12 +162,13 @@ class nt_parser_t:
         make(types.tags_NU, mix(nums_mix, nums_11_200ls, nums_11_200us, nums_1_250), list('#号號户轮块度角毛分秒吨届座级期船元克天年℃°'))
         make(types.tags_NS, ['第', ''], mix(nums_mix, nums_11_30lxs, nums_11_100ls, nums_11_100us, nums_1_250), list('#大支') + [''],
              '公里|经路|纬路|经街|纬街|马路|路段|矿区|社区|组村|队组|组组|职高|职中|层楼|门面|单元|号楼|号轮|号渠|号院子|院子|号铺子|铺子|组团|号井|街区'.split('|') + list(
-                 '职委米道路弄街口里亩线层楼栋幢段桥井闸渠河沟江坝村区片门台田居营连排'))
+                 '职委米道路弄街口里亩线层楼栋幢段桥井闸渠河沟江坝村区片门台田居营排'))
         make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us, nums_1_250), ['', '号', '號'], list('团校院馆局矿场社所部处店园摊厂铺站园亭厅仓库队组'))
-        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), ['', '号', '號'], '营部|包房|仓库|站台|库区|库房|校区|摊挡|摊点|摊位|店铺'.split('|'))
+        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), ['', '号', '號'], '营部|包房|仓库|站台|库区|库房|校区|摊挡|摊点|摊位|店铺|连锁店'.split('|'))
         make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), '号坊'.split('|'))
         make(types.tags_NS, list('第笫苐农兵') + [''], nums_1_20lxs + nums_1_20us, ['师'], mix(nums_1_250lxs, nums_11_200ls, nums_1_250), ['团'])
         make(types.tags_NS, list('第笫苐农兵') + [''], nums_1_20lxs + nums_1_20us, ['师'])
+        make(types.tags_NB, ['第'], nums_1_20lxs + nums_1_20us, ['分店','连锁店'])
 
     def load_nt(self, fname=None, encode='utf-16', isend=True, with_NO=True, keys=None, debars=None):
         """装载NT尾缀词典,返回值:''正常,否则为错误信息."""
@@ -1205,7 +1206,7 @@ class nt_parser_t:
         self._clean_drop(segs, txt)  # 进行无效匹配结果的丢弃
         return segs
 
-    def split(self, txt, segs=None, fp_dbg=None, nres=None):
+    def wordseg(self, txt, segs=None, fp_dbg=None, nres=None):
         '''对txt拆分可能的组份段落
             segs - txt对应的匹配分段列表
             nres - 记录最佳路径结果词汇列表
@@ -1229,7 +1230,7 @@ class nt_parser_t:
         if not txt:
             return [], []
         if nres is None:
-            nres = self.split(txt)
+            nres = self.wordseg(txt)
 
         rlst, clst = self._tidy_segs(self.matcher, nres, merge_seg, txt)  # 进行合并整理
         if rst is None:
