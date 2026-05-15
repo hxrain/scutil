@@ -496,7 +496,7 @@ class text_spliter_t:
             self.word_spliter.dict_end()
         return ''
 
-    def split(self, txt, tiny_split=False, with_space=' '):
+    def split(self, txt, with_space=' '):
         """对txt进行分段.
                 tiny_split - 是否内部进行标点分段
                 with_space - 对分割部分进行空白字符替换
@@ -505,11 +505,8 @@ class text_spliter_t:
         rst_segs = []  # 最终返回的分割段列表
         rst_strs = []  # 分割段对应的字符串列表
 
-        if tiny_split:
-            segs0, strs0 = tiny_text_split(txt)  # 按标点分割
-        else:
-            segs0 = [(0, len(txt), None)]
-            strs0 = [txt]
+        segs0 = [(0, len(txt), None)]
+        strs0 = [txt]
 
         def adj_debar_match(segs, txt, strs):
             """尝试调整切割分段列表中出现的跨段且需保护的部分,比如'{关于*的}'不能破坏'关于它的!'"""
@@ -624,13 +621,29 @@ class html_spliter_t:
             return f'html_spliter_t._pre_ac.load() fail: {pre_file}'
         return ''
 
-    def split(self, txt):
-        """对文本进行完整的预处理并进行停用词分段处理"""
+    def preproc(self, txt):
+        """对文本进行完整的预处理
+        入参:
+            txt - 含有html标签的文本串
+        返回值:
+            (HTML清理结果,归一化替换结果)
+        """
         rt = self._html_cleaner.proc(txt)  # 初步预处理后丢弃HTML标签的文本内容
         st = ub.sbccase_to_ascii_str2(rt, True, True)  # 进行半角归一化,得到临时断句使用的文本内容
         st1 = self._pre_ac.do_filter(st)  # 进行额外的前置替换,规避含有断句字符的有效内容(在前处理规则文件中统一使用半角归一化字符即可)
-        segs, strs = self._text_spliter.split(st1, ' ')  # 进行断句拆分(在停用词规则文件中统一使用半角归一化字符即可)
-        return rt, segs
+        st2 = ub.char_replace(st1, SEP_NAMES).upper()
+        return rt, st2
+
+    def split(self, txt, tiny_split=False):
+        """对文本进行分段处理.
+            txt - 预处理过的文本
+            tiny_split - 可进行简单标点分段,或基于停用词分段处理
+        """
+        if tiny_split:
+            segs, strs = tiny_text_split(txt)  # 按标点分割
+        else:
+            segs, strs = self._text_spliter.split(txt, ' ')  # 进行断句拆分(在停用词规则文件中统一使用半角归一化字符即可)
+        return segs, strs
 
 
 class tails_checker_t:
