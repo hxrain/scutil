@@ -125,7 +125,7 @@ class ac_match_t:
     def dict_add(self, keyword, val=delimit, strip=True):
         """添加关键词条到词表
             keyword - 待匹配的关键词
-            val - 匹配后对应的替换目标词
+            val - 匹配后对应的替换目标词,或对应的自定义值
             strip - 是否对关键词进行净空处理(可能会导致空格被丢弃)
         返回值:
             True,val - 关键词不存在,正常添加
@@ -253,6 +253,15 @@ class ac_match_t:
         rst = []
         self.do_loop(lambda pos, node: mode(rst, pos, node, self.root), message, msg_len, offset)
         return rst
+
+    def do_has(self, word):
+        """判断指定的词汇是否已经存在,返回:词汇对应的值,或None"""
+        rst = []
+        wlen = len(word)
+        self.do_loop(lambda pos, node: mode_t.max_match(rst, pos, node, self.root), word, wlen)
+        if len(rst) != 1 or rst[0][1] - rst[0][0] != wlen:
+            return None
+        return rst[0][2]
 
     def do_query(self, word, force=False, min_match=2, orderkey=True):
         """查询以指定词汇word为首部的相关词列表

@@ -121,7 +121,7 @@ class nt_parser_t:
         def make(tag, *cols):
             def cb(path, tag):
                 w = ''.join(path)
-                if w in {'大陆'}:
+                if w in {'大陆', '东八', '北壹'}:
                     return
                 self.add_word(w, tag)
 
@@ -152,23 +152,24 @@ class nt_parser_t:
         nums_100_800 = [str(i) for i in range(100, 800)]
         alphabet = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z']
 
-        make(types.tags_NU, list('第笫苐'), mix(nums_mix, nums_1_20lxs, nums_1_250lxs))
-        make(types.tags_NU, list('第笫苐') + [''], mix(nums_11_200ls, nums_11_200us, nums_1_250))
-        make(types.tags_NA, list('新老大小东西南北钢附'), nums_mix)
+        make(types.tags_NU, ['第'], mix(nums_mix, nums_1_20lxs, nums_1_250lxs))
+        make(types.tags_NU, ['第', ''], mix(nums_11_200ls, nums_11_200us, nums_1_250))
+        make(types.tags_NN, list('新老大小东西南北钢附'), nums_mix)
         make(types.tags_NS, alphabet, list('0123456789') + [''], ['区', '块', '栋', '幢', '座', '楼', '小区', '社区'])
         make(types.tags_NU, alphabet, [''])
         make(types.tags_NU, nums_11_200ls, ['家', ])
         make(types.tags_NS, list('GSXYC'), nums_100_800, ['线', ''])
         make(types.tags_NU, mix(nums_mix, nums_11_200ls, nums_11_200us, nums_1_250), list('#号號户轮块度角毛分秒吨届座级期船元克天年℃°'))
+        make(types.tags_NS, ['第', ''], mix(nums_mix, nums_11_30lxs, nums_11_100ls, nums_11_100us, nums_1_250),
+             '公里|经路|纬路|经街|纬街|马路|路段|矿区|社区|组村|队组|组组|职高|职中|层楼|门面|单元|号楼|号轮|号渠|号院子|院子|号铺子|铺子|组团|号井|街区|号门面|号门'.split('|'))
         make(types.tags_NS, ['第', ''], mix(nums_mix, nums_11_30lxs, nums_11_100ls, nums_11_100us, nums_1_250), list('#大支') + [''],
-             '公里|经路|纬路|经街|纬街|马路|路段|矿区|社区|组村|队组|组组|职高|职中|层楼|门面|单元|号楼|号轮|号渠|号院子|院子|号铺子|铺子|组团|号井|街区'.split('|') + list(
-                 '职委米道路弄街口里亩线层楼栋幢段桥井闸渠河沟江坝村区片门台田居营排'))
-        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us, nums_1_250), ['', '号', '號'], list('团校院馆局矿场社所部处店园摊厂铺站园亭厅仓库队组'))
-        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), ['', '号', '號'], '营部|包房|仓库|站台|库区|库房|校区|摊挡|摊点|摊位|店铺|连锁店'.split('|'))
+             list('职委米道路弄街口里亩桩线层楼栋幢段桥井闸渠河沟江坝村区片门台田居营排'))
+        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us, nums_1_250), ['', '号', '號'], list('校院馆局矿场社所部处店园摊厂铺站园亭厅仓库队组'))
+        make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), ['', '号', '號'], '营部|包房|仓库|站台|库区|库房|校区|摊挡|摊点|摊床|摊位|店铺|连锁店'.split('|'))
         make(types.tags_NB, mix(nums_mix, nums_11_100ls, nums_11_100us), '号坊'.split('|'))
-        make(types.tags_NS, list('第笫苐农兵') + [''], nums_1_20lxs + nums_1_20us, ['师'], mix(nums_1_250lxs, nums_11_200ls, nums_1_250), ['团'])
-        make(types.tags_NS, list('第笫苐农兵') + [''], nums_1_20lxs + nums_1_20us, ['师'])
-        make(types.tags_NB, ['第'], nums_1_20lxs + nums_1_20us, ['分店','连锁店'])
+        make(types.tags_NB, mix(nums_mix, nums_1_250lxs, nums_11_200ls, nums_1_250), ['团'])
+        make(types.tags_NS, list('第农兵') + [''], nums_1_20lxs + nums_1_20us, ['师'])
+        make(types.tags_NB, ['第'], nums_1_20lxs + nums_1_20us, ['分店', '连锁店'])
 
     def load_nt(self, fname=None, encode='utf-16', isend=True, with_NO=True, keys=None, debars=None):
         """装载NT尾缀词典,返回值:''正常,否则为错误信息."""
@@ -176,6 +177,7 @@ class nt_parser_t:
         # 初始化构建匹配词表
         if len(self.matcher.do_loop(None, '有限公司')) != 4:
             self.load_num_combs()
+            self.add_word('>社', types.tags_NO)  # 特例尾缀
             for k in nnd.nt_tails:
                 data = nnd.nt_tails[k]
                 assert '.' in data and '+' in data and '-' in data, data
@@ -239,10 +241,12 @@ class nt_parser_t:
             """根据地名进行行政级别查询,返回对应的类型标记"""
             tags = self.nsa_type_maps.get(line)
             if tags is not None:
-                return tags
+                if types.NH in tags:
+                    tags = types.tags_NHFS
+                return tags  # 当前名字被明确标注了类别
             if line[-2:] in {'林场', '农场', '牧场', '渔场'}:
                 return types.tags_NM
-            if line[-2:] in {'水库', '灌区'}:
+            if line[-2:] in {'水库', }:
                 return {types.NS, types.NM}
             if not ismain and line[-3:] in {'管理区'}:
                 return {types.NS, types.NO}
@@ -263,8 +267,10 @@ class nt_parser_t:
                         self.add_word(f'驻{name}', tags)  # 增加驻地名称模式
                     aname = cai.drop_area_tail(name)
                     if name != aname and aname not in nnd.nt_tail_datas:
-                        tags = self.nsa_type_maps.get(aname, tags)  # 对内置地名的简称进行类型调整
                         _, old = self.add_word(f"({aname})", tags)  # 简化名称带着括号,放入简称和初始类型
+                        tags = self.nsa_type_maps.get(aname, tags)  # 对内置地名的简称进行类型调整
+                        if types.NH in tags:
+                            tags = types.tags_NHFS  # NH校正后的地名,增加FS标记
                         _, old = self.add_word(aname, tags)  # 简化地区名称,放入简称和初始类型
                         if old:
                             tmp = old.difference(tags).difference({types.NS1, types.NS2, types.NS3, })
@@ -295,7 +301,9 @@ class nt_parser_t:
         if worlds and len(self.matcher.do_loop(None, '环太平洋')) != 4:
             for state in cai.map_worlds:
                 tags = self.nsa_type_maps.get(state, types.tags_NS)  # 对state地名进行类型调整
-                r, ot = self.add_word(f"({state})", tags)
+                r, ot = self.add_word(f"({state})", types.tags_NS)
+                if types.NH in tags:
+                    tags = types.tags_NHFS  # NH校正后的地名,增加FS标记
                 r, ot = self.add_word(state, tags)
                 if not r:
                     print(f"nlp_ner_nt.load_ns state is repeat: {state} {ot}")
@@ -303,7 +311,9 @@ class nt_parser_t:
                 city = cai.map_worlds[state]
                 if city:
                     tags = self.nsa_type_maps.get(city, types.tags_NS1)  # 对city首都地名进行类型调整
-                    r, ot = self.add_word(f"({city})", tags)
+                    r, ot = self.add_word(f"({city})", types.tags_NS1)
+                    if types.NH in tags:
+                        tags = types.tags_NHFS  # NH校正后的地名,增加FS标记
                     r, ot = self.add_word(city, tags)
                     if not r:
                         print(f"nlp_ner_nt.load_ns city is repeat: {city} {ot}")
@@ -317,30 +327,31 @@ class nt_parser_t:
 
         # 地名的构成很复杂.最简单的模式为'名字+省/市/区/县/乡',还有'主干+街道/社区/村/镇/屯',此时的主干组份的模式就很多,如'xx街/xx路/xx站/xx厂'等.
 
-        def nn_tags(aname):
-            """获取指定地名主干的类别"""
+        def guess_tags(aname):
+            """推测指定地名的类别"""
             pc = aname[0]
-            ch = aname[-1]
+            tc = aname[-1]
             if len(aname) == 2:
-                if pc in cai.base_ns_tails or pc in nnp.num_cn or pc in nnp.num_zh:
+                if pc in nnp.num_cn or pc in nnp.num_zh:
                     return types.tags_NN  # 特定字符开头
 
-                if ch in nnp.num_cn:
+                if tc in nnp.num_cn:
                     return types.tags_NA  # 数字结尾
 
-            if ch in cai.ns_tails:
+            if tc in cai.ns_tails:
                 return ns_tags(aname)  # 如果主干部分的尾字符合地名尾缀特征,则按地名标注
 
             if len(aname) == 2:
-                if ch in cai.ext_ns_tails:
-                    return types.tags_NN
-                return types.tags_NH
-            return types.tags_NN
+                if tc in cai.ext_ns_tails:  # 尾字是扩展的泛化类型,当作NHFS
+                    return types.tags_NHFS
+                return types.tags_NN
+
+            return types.tags_NHFS  # 默认弱化地名
 
         def vals_cb(line):
-            name, tag = nt_parser_t._split_label(line)  # 得到原始地名与对应的标注类型
-            ns_typ = ns_tags(name)
-            if tag == '':  # 不要求进行解析处理
+            name, tags = nt_parser_t._split_label(line)  # 得到原始地名与对应的标注类型
+            ns_typ = ns_tags(name)  # 根据地名尾缀得到地域类别
+            if tags == '':  # 不要求进行解析处理
                 return [(name, ns_typ)]
             # 解析得到主干部分
             aname = cai.drop_area_tail(name)
@@ -351,10 +362,12 @@ class nt_parser_t:
                 print(f'<{fn}> {name}@{aname} is repeat in nt_tail_datas.')
                 return [(name, ns_typ)]
 
-            if tag is None:  # 没有明确标注主干类型时
-                tag = nn_tags(aname)  # 根据主干部分决定类型
+            if tags is None:  # 没有明确标注主干类型时
+                tags = guess_tags(aname)  # 根据主干部分决定类型
+            elif types.NH in tags:
+                tags = types.tags_NHFS
 
-            rst = [(name, ns_typ), (aname, tag)]
+            rst = [(name, ns_typ), (aname, tags)]
             if len(name) > 4 and name[-3:] in {'嘎查村', '苏木乡'}:
                 rst.append((name[:-1], ns_typ))  # 增加特殊简化名称
             return rst
@@ -744,12 +757,16 @@ class nt_parser_t:
                 p2seg = rst[-2]
                 p1seg = rst[-1]
                 p2len = p2seg[1] - p2seg[0]
+                p1len = p1seg[1] - p1seg[0]
                 if p2len > 1 and can_combi_NS(p2seg, p1seg, line_txt):  # 在前一轮北切分剩余单字后,再次尝试 合并'|南京|路|'
                     rst[-2] = (p2seg[0], p1seg[1], types.tags_NS)  # 合并前面分段类型为NS
                     rst.pop(-1)
                 elif p2len == 1 and types.NO in p1seg[2] and seg[2] & {types.NM, types.NB, types.NO}:
                     rst[-2] = (p2seg[0], p1seg[1], types.tags_NN)  # 合并前面分段类型为NN
                     rst.pop(-1)
+                # elif merge_seg and p1len == 1 and types.NS in p2seg[2] and line_txt[p2seg[1] - 1] not in std_ns_tails and line_txt[p1seg[0]] not in nnp.num_chars and line_txt[p1seg[0]] not in {'驻'}:
+                #     rst[-2] = (p2seg[0], p1seg[1], types.tags_NN)  # 遇到NS分段与后面的单字分段,则合并两个分段类型为NN
+                #     rst.pop(-1)
 
             if seg[1] - seg[0] >= 2 and types.tags_NA.issubset(seg[2]) and line_txt[seg[1] - 2:seg[1]] in {'中店', '新店', '村店', '里店', '家店', '东店', '南店', '西店', '北店'}:
                 seg = (seg[0], seg[1], types.tags_NO)  # 校正特殊店铺尾缀
@@ -764,6 +781,10 @@ class nt_parser_t:
             nseg = segs[idx + 1] if idx + 1 < segs_len else None  # 带输出的后段
             if not rec_merge(pseg, seg, idx, nseg):  # 先尝试前后段合并
                 rec_cut(pseg, seg)  # 再进行前后段拼接或切分
+
+            lseg = rst[-1]
+            if nseg and lseg[0] >= nseg[0] and lseg[1] <= nseg[1]:  # 遇到前次切分剩余的无效分段
+                rst.pop(-1)
 
         def _conv_H2S(segs, idx):
             """将NH类别的地名进行NS类别转化"""
@@ -792,8 +813,8 @@ class nt_parser_t:
                 i += 1  # 进行有效性检查
                 continue
 
-            # 进行分段类型修正,NH/NA变为NN
-            if pseg[2] & {types.NA, types.NH}:
+            # 进行分段类型修正,NA变为NU或NN
+            if types.NA in pseg[2]:
                 if pseg[1] - pseg[0] == 1 and line_txt[pseg[0]:pseg[1]] in nnp.num_cn:
                     pseg = rst[i - 1] = (pseg[0], pseg[1], types.tags_NU)
                 else:
@@ -801,7 +822,7 @@ class nt_parser_t:
             elif types.NO in pseg[2]:
                 pseg = rst[i - 1] = (pseg[0], pseg[1], types.tags_NM)
 
-            if seg[2] & {types.NA, types.NH}:
+            if types.NA in seg[2]:
                 if seg[1] - seg[0] == 1 and line_txt[seg[0]:seg[1]] in nnp.num_cn:
                     seg = rst[i] = (seg[0], seg[1], types.tags_NU)
                 else:
@@ -816,8 +837,11 @@ class nt_parser_t:
                 i += 1  # 不主动合并单字
                 continue
 
+            if pseg[2] & {types.NS, types.NM, types.NO, types.NB} and types.FS in seg[2]:
+                seg = rst[i] = (seg[0], seg[1], types.tags_NS)  # NS|NHFS => NS|NS
+
             # 前后相同类型分段进行合并
-            if pseg[2] & seg[2] and not seg[2] & {types.NO, types.NB, types.NM, types.NS}:
+            if pseg[2] & seg[2] and not seg[2] & {types.NO, types.NB, types.NM, types.NS, types.NH}:
                 rst[i - 1] = (pseg[0], seg[1], seg[2])
                 rst.pop(i)  # 向前合并,丢弃当前段
             else:
@@ -948,6 +972,12 @@ class nt_parser_t:
                     segs.pop(pos)  # "心花|中心花园",丢弃前段
                     rc += 1
                     continue
+
+            if nseg and pseg and pseg[0] == nseg[0] and seg[0] > nseg[0] and seg[1] < nseg[1] and nseg[2] & {types.NM, types.NO, types.NB, }:
+                segs.pop(pos)  # "经销|销售|经销售店",丢弃中段
+                rc += 1
+                continue
+
             pos += 1
 
         return rc
@@ -1046,14 +1076,18 @@ class nt_parser_t:
                 if fseg[0] < pseg[0] < fseg[1] and pseg[1] > fseg[1] and seg[0] == fseg[1] and not nnp.find_left(rst, pseg, rstlen - 2):
                     return True  # 以之前的长段为基准,丢弃后面的交叉分段pseg
 
-            if (slen - plen >= 2 and seg[2] & {types.NS, types.NZ, types.NM, types.NH}) and seg[0] < pseg[1] and not pseg[2] & {types.NM, types.NO, types.NB, types.NZ}:
+            if seg[0] < pseg[1] and (slen - plen >= 2 and seg[2] & {types.NS, types.NZ, types.NM, types.NH}) and not pseg[2] & {types.NM, types.NO, types.NB, types.NZ}:
+                # 长分段出现后,尝试踢掉其包含的短分段
                 pi = nnp.find_left(rst, seg, rstlen - 1)
                 if 1 <= pi <= rstlen:
                     oseg = rst[rstlen - pi]  # 重要分段前面连接着特征尾缀
-                    if oseg[1] - oseg[0] >= 2 and oseg[2] & {types.NM, types.NO, types.NB, types.NZ, types.NS} and not pseg[2] & {types.NZ, types.NH}:
-                        return True  #
+                    if oseg[1] - oseg[0] >= 2 and oseg[2] & {types.NM, types.NO, types.NB, types.NZ, types.NS} and not pseg[2] & {types.NZ, types.NH, types.NS}:
+                        return True
+
             if fseg[0] == seg[0] and slen - flen >= 2 and seg[2] & {types.NZ, types.NS} and txt[fseg[0]:fseg[1]] in {'中心'}:
                 rst.pop(-2)  # 中心|中心城区,丢弃前段
+                if rst[-1][0] == seg[0] + 1:
+                    rst.pop(-1)
                 return False
 
             if slen >= 4 and seg[2] & {types.NS, types.NZ, types.NM, types.NO, types.NB}:
@@ -1069,7 +1103,7 @@ class nt_parser_t:
                                 rst.pop(i)
                                 rc += 1
                                 continue
-                        if tseg[0] < seg[0] and tseg[1] >= seg[0] + 2:
+                        if tseg[0] < seg[0] and tseg[1] >= seg[0] + 2 or tseg[1] == seg[0]:
                             continue
                         if tseg[2] & {types.NN, types.NH, types.NA, types.NU}:
                             rst.pop(i)
@@ -1194,6 +1228,8 @@ class nt_parser_t:
                 while rst and self._can_drop(txt, rst, seg):
                     rst.pop(-1)  # 回溯,逐一踢掉旧结果
                 if self._can_rec(txt, rst, seg):
+                    if txt[seg[0]:seg[1]] == '>社':  # 校正特例尾缀
+                        seg = (seg[0] + 1, seg[1], seg[2])
                     rst.append(seg)
 
             # 逐一记录所有可能的匹配节点
@@ -1239,3 +1275,12 @@ class nt_parser_t:
             mu.complete_segs(rlst, len(txt), True, rst)  # 补全中间的空洞分段
 
         return rst, clst
+
+    def check(self, txt):
+        """判断指定的txt是否为一个合规的nt名称.返回值:[ner分段列表]/None"""
+        rst, _ = self.parse(txt)
+        if not rst:
+            return None
+        if rst[-1][2] & {types.NM, types.NO, types.NB, types.NL}:
+            return rst
+        return None

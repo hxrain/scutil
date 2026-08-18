@@ -1,3 +1,4 @@
+import china_area_id
 from nlp_ner_data import types
 from nlp_ner_data import nt_tail_chars
 
@@ -91,9 +92,13 @@ class tree_paths_t:
         def __repr__(self):
             return f"total: {self.total}, deep: {self.deep}, variance: {self.variance}"
 
-    score_maps = {'X': 0, 'U': 5, 'A': 5, 'N': 6, 'H': 7, 'S': 8, 'Z': 8, 'O': 8, 'B': 8, 'M': 9, 'L': 9, }
+    score_maps = {'X': 0, 'U': 5, 'A': 5, 'N': 6, 'H': 7, 'S': 8, 'Z': 8, 'O': 8, 'B': 9, 'M': 9, 'L': 9, }
     unchars = {'(', ')', '<', '>', '"', "'"}
     std_ns_tails = {'省', '市', '区', '州', '盟', '县', '乡', '镇', '村', }
+    # NT尾缀单字特征集合
+    ext_tail_chars = {'城', '店', '馆', '站', '庄', '市', '台', '行', '堂', '苑', '房', '铺', '间', '厅', '所', '院', '部', '委', '府', '办', '处', '矿', '厂', '场', '窑',
+                      '社', '吧', '会', '汇', '廊', '轩', '阁', '点', '亭', '楼', '荘', '班', '局', '栈', '室', '棚', '寺', '摊', '舍', '库', '盟', '坞', '营', '舫', '宴',
+                      '校', '斋', '队', '仓', '科', '宫', '床', '档', '户', '组', '区', '段', '圃', '堡', '挡', '莊', '都', '界', '埸', '港', '塘', '座', '邨', '庫', }
 
     def __init__(self):
         self.clear()
@@ -118,53 +123,95 @@ class tree_paths_t:
                 return False
             return find_left(segs, seg, sidx - 1, can_cross=True) == 0
 
-        def left_seg(segs, nidx, b, e, tags, steps=3):
-            """在segs分段列表中从nidx向前查找(b,e)位置是否存在tags类型分段"""
+        def left_seg(segs, nidx, bes, tags, steps=3):
+            """在segs分段列表中从nidx向前查找(b,e)位置列表bes是否存在tags类型分段"""
             if not segs:
                 return False
             end = max(-1, -1 if nidx == steps else nidx - steps)
             for i in range(nidx, end, -1):
                 seg = segs[i]
-                if seg[0] < b:
+                if seg[0] < bes[0][0]:
                     return False
-                if seg[0] == b and seg[1] == e:
-                    return seg[2] & tags
+                if (seg[0], seg[1]) in bes and seg[2] & tags:
+                    return True
+            return False
+
+        def find_segs(segs, nidx, b, e, tags, steps=3):
+            """在segs分段列表中从nidx向前或向后查找(b,e)位置是否存在tags类型分段"""
+            if not segs:
+                return False
+            end = max(-1, -1 if nidx == steps else nidx - steps)
+            for i in range(nidx - 1, end, -1):
+                seg = segs[i]
+                if seg[0] < b:
+                    break
+                if (seg[0] == b or seg[1] == e) and seg[2] & tags:
+                    return True
+
+            end = min(len(segs), nidx + steps)
+            for i in range(nidx + 1, end):
+                seg = segs[i]
+                if seg[1] > e:
+                    break
+                if (seg[0] == b or seg[1] == e) and seg[2] & tags:
+                    return True
+
             return False
 
         # 根据分段类型得到积分标准
         txt_len = len(txt)
-        # NT尾缀单字特征集合
-        ext_tail_chars = {'城', '店', '馆', '站', '庄', '市', '台', '行', '堂', '苑', '房', '铺', '间', '厅', '所', '院', '部', '委', '府', '协', '办', '处', '矿', '厂', '场',
-                          '柜', '家', '坊', '屋', '社', '吧', '会', '汇', '廊', '轩', '阁', '点', '亭', '楼', '乐', '荘', '班', '局', '栈', '室', '棚', '寺', '摊', '舍', '团', '库',
-                          '校', '斋', '队', '仓', '科', '宫', '床', '档', '户', '组', '区', '段', '位', '池', '圃', '堡', '挡', '莊', '都', '界', '埸', '港', '塘', '居', '座',
-                          '肆', '全', '盟', '坞', '营', '舫', '宴', '窑', '带', '邨', '庫', '宿', '寓', '龙'}
 
         def score_std(pseg, cseg):
             """根据前分段pseg与当前段cseg,分析得到cseg的基准分"""
             csegt = tree_paths_t.score_maps[types.tag(cseg[2])]
             cseg_len = cseg[1] - cseg[0]
-            pseg_len = pseg[1] - pseg[0]
-            assert cseg[1] <= txt_len
-
             if cseg_len >= 6 and not cseg[2] & {types.NO, types.NM, types.NB}:
-                csegt += 1  # 足够长的特定类别分段,升分级
+                return csegt + 1, cseg_len  # 足够长的特定类别分段,升分级
+            elif nidx and cseg_len >= 4 and cseg[2] & {types.NZ, types.NS, types.NH} and find_segs(segs, nidx, cseg[0], cseg[1], {types.NO, types.NM, types.NB}):
+                csegt = tree_paths_t.score_maps['M']  # 含有MOB特征的分段,提高分值
             elif cseg_len >= 4 and cseg[2] & {types.NN, types.NH}:
-                csegt += 1  # 足够长的特定类别分段,升分级
-            elif (2 <= cseg_len <= 3 or txt[cseg[0]:cseg[0] + 2] in {'中心'}) and cseg[2] & {types.NO, types.NM, types.NB}:
+                return csegt + 1, cseg_len  # 足够长的特定类别分段,升分级
+
+            pseg_len = pseg[1] - pseg[0]
+            pc_cross = pseg[1] - cseg[0]
+            cseg_word2 = txt[cseg[0]:cseg[0] + 2]
+            cseg_word0 = txt[cseg[0]]
+            cseg_wordt = txt[cseg[1] - 1]
+            cseg_word = txt[cseg[0]:cseg[1]]
+            aid = china_area_id.map_area_ids.get(cseg_word, {})
+
+            def _is_city(aid):
+                for id in aid:
+                    if id % 100 == 0:
+                        return True
+                return False
+
+            if (cseg_len >= 2 and _is_city(aid)) or (cseg_len ==2 and types.FS in cseg[2]) or (cseg_len >= 3 and aid):
+                return csegt + 1, cseg_len  # 较长的内置省市区县名称,升分级
+
+            if cseg_len >= 3 and types.FS in cseg[2] and not find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NS):
+                csegt += 1  # 被额外标注FS的NH类型,在不覆盖已有NS分段的时候,升分级
+            elif cseg[2] & {types.NO, types.NM, types.NB} and (2 <= cseg_len <= 3 or cseg_word2 == '中心'):
                 csegt += 1
-            elif cseg[2] & {types.NZ} and ((cseg_len == 3 and pseg[1] - cseg[0] == 1) or txt[cseg[0]:cseg[0] + 2] in {'市场'}):
+            elif cseg_len == 3 and pc_cross == 1 and types.NZ in cseg[2]:
                 csegt += 1
-            elif cseg_len == 2 and pseg[1] - cseg[0] == 1 and txt[cseg[0]] in tree_paths_t.std_ns_tails and cseg[2] & {types.NA, types.NN}:
-                csegt = tree_paths_t.score_maps['A'] - 1  # 弱化'镇英'等地名前缀双字词汇的标准分
-            elif cseg_len == 2 and txt[cseg[0]] in tree_paths_t.std_ns_tails and cseg[2] & {types.NZ, types.NH} and types.NS in pseg[2]:
-                csegt += 1  # "枣庄|市立",升分级
-            elif cseg_len <= 3 and pseg[1] == cseg[0] and pseg_len >= 2 and cseg[2] & {types.NZ, types.NH} and pseg[2] & {types.NO, types.NM, types.NB}:
-                if left_seg(segs, nidx, pseg[0], cseg[0] + 1, {types.NO, types.NM, types.NB}):
-                    csegt += 1  # "小学|校园",升分级
-            elif cseg_len >= 3 and txt[cseg[1] - 1] in ext_tail_chars and cseg[2] & {types.NA, types.NN}:
-                csegt = tree_paths_t.score_maps['N'] + 1  # 强化'王七店'等NT尾缀特征三字词汇的标准分
-            elif cseg_len == 3 and cseg[1] < txt_len and cseg[2] & {types.NS, types.NH} and txt[cseg[1] - 1] in tree_paths_t.std_ns_tails:
+            elif cseg_len == 3 and pseg_len == 2 and pseg[1] == cseg[0] and cseg[2] & {types.NN, types.NH} and types.FS in pseg[2]:
+                csegt += 1  # 前面的分段带有FS标记,则当前分段升分级
+            elif cseg[2] & {types.NS, types.NH} and cseg_len >= 3 and cseg_wordt in {'省', '市', '区', '州', '盟', '县', '乡', '镇'}:
                 csegt += 1  # 带有完整地名尾缀特征字的分段,升分级
+            elif cseg[2] & {types.NA, types.NN}:
+                if cseg_len == 2 and pc_cross == 1 and cseg_word0 in tree_paths_t.std_ns_tails:
+                    csegt = tree_paths_t.score_maps['A'] - 1  # 弱化'镇英'等地名前缀双字词汇的标准分
+                elif cseg_len >= 3 and (cseg_wordt in tree_paths_t.ext_tail_chars or find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NH)) or find_segs(segs, nidx, cseg[0] + 1, cseg[1], types.tags_NH):
+                    csegt = tree_paths_t.score_maps['N'] + 1  # 强化'王七店'等NT尾缀特征三字词汇的标准分,强化覆盖NH分段的NN分段标准分.
+            elif cseg[2] & {types.NZ, types.NH}:
+                if cseg_len == 2 and types.NS in pseg[2] and cseg_word0 in tree_paths_t.std_ns_tails:
+                    csegt += 1  # "枣庄|市立",升分级
+                elif cseg_len <= 3 and pseg[1] == cseg[0] and pseg_len >= 2 and pseg[2] & {types.NO, types.NM, types.NB}:
+                    if left_seg(segs, nidx, [(pseg[0], cseg[0] + 1)], {types.NO, types.NM, types.NB}):
+                        csegt += 1  # "小学|校园",升分级
+            elif types.NU in cseg[2] and cseg_len >= 3 and cseg_word0 == '第':
+                csegt += 1
 
             return csegt, cseg_len
 
@@ -197,16 +244,23 @@ class tree_paths_t:
                     ds = 0
                 elif seg[2] & {types.NU, } and nseg[2] & {types.NO, types.NB, types.NS}:
                     ds = 0
-                    ns = nsegt * ts_len - seg_len * segt
+                    ns = nsegt * ts_len - seg_len * segt - 1
                 elif seg[2] & {types.NA, types.NU, types.NN, types.NH} and nseg[2] & {types.NA, types.NU, types.NN, types.NH}:
                     ds = 0
                 elif (seg_len >= 3 and seg[2] & {types.NZ, types.NH, types.NS} or seg_len >= 4 and seg[2] & {types.NN}) and nseg[2] & {types.NM, types.NO, types.NB}:
                     ds = 0
-                    t_st, _ = score_std((seg[0], seg[0], types.tags_NX), seg)
-                    t_nt, _ = score_std((seg[0], seg[0], types.tags_NX), (seg[0], nseg[1], nseg[2]))
-                    ns = max(ts_len * t_nt - seg_len * t_st, 0)
-                    if (seg_len >= 3 and seg[2] & {types.NZ, types.NS}) or seg_len >= 4 and seg[2] & {types.NH}:
-                        ns += 5
+                    t_st, _ = score_std((seg[0], seg[0], types.tags_NX), seg)  # 得到当前场景下的前段分值
+                    t_nt, _ = score_std((seg[0], seg[0], types.tags_NX), (seg[0], nseg[1], nseg[2]))  # 得到当前场景下的后段分值
+                    ns = max(ts_len * t_nt - seg_len * t_st, 0) - 1  # 计算新的后段得分,
+                    if ts_len > 5:
+                        ns -= 3  # 合并后比较长的后段,降分,阻止合并
+
+                    # 特定前段,加分,促进合并
+                    if (seg_len >= 3 and seg[2] & {types.NZ}) or seg_len >= 4 and seg[2] & {types.NH}:
+                        ns += 4
+                    elif seg_len >= 4 and seg[2] & {types.NS}:
+                        ns += 3
+
                 elif seg[2] & {types.NO, types.NM} and nseg[2] & {types.NO, types.NM}:
                     ds = 0
                 elif nseg[2] & {types.NO, types.NB, types.NM}:
@@ -223,8 +277,13 @@ class tree_paths_t:
                 elif {types.NS, types.NH} & seg[2] and nseg_len == 2 and nword[1] in num_chars and nseg[2] & {types.NA, types.NN}:
                     ds = 2 if nidx is None else 0  # 在后期合并判断时,要求分隔开;在前期路径分析时,允许合并
                     ns = nsegt - 3  # 出现了弱化单字,少给分
-                elif ts_len <= 3 and seg[2] & {types.NN, types.NH} and nseg[2] & {types.NN, types.NH}:
-                    ds = 0
+                elif seg[2] & {types.NN, types.NH} and nseg[2] & {types.NN, types.NH}:
+                    if seg[2] & nseg[2] & {types.NN, types.NH}:
+                        ds = 0  # NN&NN 或者 NH&NH,不扣分
+                        ns = (nseg[1] - seg[1]) * nsegt - 2
+                    else:
+                        ds = 1 if nidx is None else 0
+                        ns = nsegt * (nseg_len - 1) - 3
                 elif seg[2] & {types.NA, types.NU} and nseg[2] & {types.NA, types.NU}:
                     ds = 0  # 特定双段相交不扣分:NU&NU,NU&NA,NA&NA
                     ns = ts_len * nsegt - seg_len * segt
@@ -233,9 +292,7 @@ class tree_paths_t:
                 elif ts_len <= 6 and seg[2] & {types.NA, types.NN, types.NU} and nseg[2] & {types.NA, types.NN, types.NU}:
                     ds = 0  # 特定双段相交不扣分:(NA,NU,NN)&(NA,NU,NN)
                     ns = (nseg_len - 1) * nsegt - 1
-                    # st = min(tree_paths_t.score_maps[types.tag(seg[2])], tree_paths_t.score_maps[types.tag(nseg[2])])
-                    # ns = ts_len * st - seg_len * segt - 1
-                elif ts_len >= 3 and (types.NU in seg[2] or (types.NA in seg[2] and txt[seg[0]] in num_chars)) and nseg[2] & {types.NB, types.NO, }:
+                elif 3 <= ts_len <= 4 and (types.NU in seg[2] or (types.NA in seg[2] and txt[seg[0]] in num_chars)) and nseg[2] & {types.NB, types.NO, }:
                     ds = 0  # 特定双段相交不扣分:NU&(NB,NO)
                     if nidx is None and (txt[nseg[0]] in {'分'} or types.NA in seg[2]):
                         ds = 2  # 后期合并时,特殊情况要求分开
@@ -248,11 +305,10 @@ class tree_paths_t:
                     ns = nsegt * ts_len - seg_len * segt
                 elif ts_len >= 3 and seg[2] & {types.NU} and nseg[2] & {types.NS} and txt[nseg[0]] in num_cn:
                     ds = 1  # 特定双段相交:NU&(NS) 且 NS的首字是数字
-                #     ns = nseg_len * nsegt - segt - 1
                 elif nidx and nidx > 2 and seg[0] and nseg_len >= 3 and left_break(segs, seg) and txt[seg[0] - 1] not in tree_paths_t.unchars:
                     ds = 0  # 特殊情况:seg与nseg相交,而seg的前面是未知分段,则尽量保留更长的nseg分段
                     ns = nseg_len * nsegt
-                elif seg[2] & {types.NO, types.NM} and nseg_len == 2 and not nseg[2] & {types.NO, types.NM, types.NB} and not left_seg(segs, nidx, seg[0], seg[1] - 1, {types.NM, types.NO, types.NB}) and nidx == len(segs) - 1:
+                elif seg[2] & {types.NO, types.NM} and nseg_len == 2 and not nseg[2] & {types.NO, types.NM, types.NB} and not left_seg(segs, nidx, [(seg[0], seg[1] - 1)], {types.NM, types.NO, types.NB}) and nidx == len(segs) - 1:
                     ds = 0  # 存在干扰的情况下,如果:"研究室|室室",相交不扣分,但降低nseg得分
                     ns = (nseg_len - 1) * nsegt - 1
                 elif types.NS in seg[2] and nseg_len == 2 and nword[0] == nword[1] and nword[0] in tree_paths_t.std_ns_tails:
@@ -268,7 +324,7 @@ class tree_paths_t:
                     else:
                         ds = 1  # '龙镇|镇英'后面不是MOB,扣分
                         ns = nsegt - 3  # 特定交叉单字少给分
-                elif 2 <= nseg_len <= 4 and seg_len == 2 and seg[2] & {types.NU, types.NA, types.NN, types.NH} and nseg[2] & {types.NO, types.NM}:
+                elif 2 <= nseg_len <= 5 and seg_len == 2 and seg[2] & {types.NU, types.NA, types.NN, types.NH} and nseg[2] & {types.NO, types.NM}:
                     ds = 2 if nidx is None else 0  # 在后期合并判断时,要求分隔开;在前期路径分析时,允许合并
                     if txt[seg[0]] in num_chars:
                         ns = nseg_len * nsegt - seg_len * segt + 3
@@ -276,11 +332,13 @@ class tree_paths_t:
                         ns = nseg_len * nsegt - seg_len * segt + 2
                     else:
                         ns = nseg_len * nsegt - seg_len * segt + 1
-
-                    # ns = nseg_len * nsegt - segt - 4
-                elif nseg_len >= 2 and seg_len == 2 and seg[2] & {types.NA, } and nseg[2] & {types.NZ, types.NS} and txt[seg[0]] in num_chars:
-                    ds = 2 if nidx is None else 0  # 在后期合并判断时,要求分隔开;在前期路径分析时,允许合并
-                    ns = nseg_len * nsegt - segt - 3
+                elif nseg_len >= 2 and seg_len == 2 and seg[2] & {types.NA, types.NN, types.NH} and nseg[2] & {types.NZ, types.NS}:  # and txt[seg[0]] in num_chars:
+                    if txt[nseg[1] - 1] in tree_paths_t.std_ns_tails:
+                        ds = 2 if nidx is None else 0  # 在后期合并判断时,要求分隔开;在前期路径分析时,允许合并且保留完整区划名称.
+                    else:
+                        ds = 2 if nidx is None else 1  # 在后期合并判断时,要求分隔开;在前期路径分析时,轻度扣罚
+                    ns = nseg_len * nsegt - segt - 4
+                    # ns = nseg_len * nsegt - 2 * segt + 1
                 else:
                     ds = 3  # 其他情况
             elif seg[2] & {types.NM, types.NO, types.NB}:
@@ -298,11 +356,10 @@ class tree_paths_t:
                     ns = None
                 else:
                     ns = (nseg[1] - seg[0]) * nsegt - seg_len * segt
-            elif nseg_len == 2 and nseg[2] & {types.NO, types.NM} and txt[seg[0]] in num_chars and left_seg(segs, nidx, nseg[0] - 1, nseg[1], {types.NO, types.NM}):
+            elif nseg_len == 2 and nseg[2] & {types.NO, types.NM} and txt[seg[0]] in num_chars and left_seg(segs, nidx, [(nseg[0] - 1, nseg[1])], {types.NO, types.NM}):
                 ns = nseg_len * nsegt + 2  # 七彩|花坊,彩花坊,让前者出线
-            # elif seg_len <= 2 and txt[seg[1] - 1] not in tree_paths_t.std_ns_tails and txt[nseg[0]] in tree_paths_t.std_ns_tails:
-            elif seg_len <= 2 and txt[nseg[0]] in tree_paths_t.std_ns_tails and not nseg[2] & {types.NO, types.NM, types.NB}:
-                if left_seg(segs, nidx, seg[0], nseg[0] + 1, types.tags_NS):
+            elif seg_len <= 2 and (txt[nseg[0]] in tree_paths_t.std_ns_tails and txt[nseg[0]:nseg[0] + 2] not in {'市场', '市政'}) and not nseg[2] & {types.NO, types.NM, types.NB}:
+                if left_seg(segs, nidx, [(seg[0], nseg[0] + 1)], types.tags_NS):
                     if nseg[2] & {types.NH, }:
                         ds = 1  # '迎泽|区羲',模式不推荐; '迎泽区|区羲'模式允许
                     if nseg[2] & {types.NA, types.NN, }:
@@ -360,17 +417,24 @@ class tree_paths_t:
         """分析segs分段列表从pos节点开始,其后面可选的最短路径"""
         segs_len = len(segs)
 
-        def find_right_max(seg, begin):
+        def find_right_max(seg, begin, maxsteps=3):
             """查找在seg右侧与seg相交或相邻的最大分段"""
             rst = None
-            for i in range(begin, segs_len):
+            step = 0
+            for i in range(begin, segs_len):  # 从指定位置向后查找可能存在的相邻分段
                 nseg = segs[i]
                 if nseg[0] > seg[1]:
-                    break
+                    step += 1
+                    if step >= maxsteps:
+                        break
+                    else:
+                        continue
                 elif nseg[0] == seg[0]:
                     continue
-                if rst is None or (nseg[0] > segs[rst][0] and nseg[1] >= segs[rst][1]):
+
+                if rst is None or (nseg[0] >= segs[rst][0] and nseg[1] >= segs[rst][1]):
                     rst = i
+                    step = 0
 
             if rst is None and begin < segs_len:
                 bseg = segs[begin]
@@ -428,17 +492,17 @@ class tree_paths_t:
             if total[1] >= badlimit and len(self.ends) >= 1:
                 continue  # 发现继续走下去惩罚积分较大,则当前路径被剪枝放弃
             if self._drop_path(txt, segs, pnode, pseg, nseg):
-                continue  # 出现了无效匹配的情况,放弃当前路径
+                continue  # 出现了无效匹配的情况,放弃当前路径segs = {list: 15} [(0, 2, {('NS', 146), ('NS3', 143)}), (0, 3, {('NN', 133)}), (2, 4, {('FS', 10), ('NH', 149)}), (3, 5, {('NH', 149)}), (4, 6, {('NZ', 150)}), (5, 7, {('NN', 133)}), (4, 8, {('NM', 154)}), (6, 8, {('NM', 154)}), (7, 9, {('NN', 133)}), (8, 10, {('NN', 133)})… View
             if self.ends:
                 lnode = self.ends[-1]  # 已经存在的最新端点
                 if total[1] > lnode.total[1] + 2:
                     continue  # 路径走到中间的时候扣分已经大于存在的结果了,那么剩余路径不用尝试了
                 if pnode.deep + 1 > lnode.deep and total[0] + 2 < lnode.total[0]:
                     continue  # 路径深度大于已有结果,且总分也小于它,则放弃当前路径
-                # if len(self.ends) >= 2:
-                #     mins = pnode.deep + len(tree_paths_t._min_paths(nidx, segs))
-                #     if mins - self.ends[0].deep > 3:
-                #         continue
+                if len(self.ends) >= 3 and self.ends[-1].total[1] == 0:
+                    mins = pnode.deep + len(tree_paths_t._min_paths(nidx, segs))
+                    if mins - self.ends[2].deep >= 4:
+                        return  # 已经存在足够的短结果了,则再出现更深的可能结果,不要了.
 
             node = tree_paths_t.node_t()  # 生成当前节点
             node.sidx = nidx  # 记录当前节点对应的分段索引
@@ -563,7 +627,7 @@ class tree_paths_t:
             n1 = segs[e1.sidx]
 
             if e1.total[1] == 0 and e1.deep <= e0.deep + 1:  # 第二候选无扣分
-                if e1.total[0] - e0.total[0] >= 5:
+                if e1.total[0] - e0.total[0] >= 4:
                     return e1  # 第二候选评分比第一候选大很多,选第二个
 
                 if e1.total[0] + 4 >= e0.total[0] and n0[2] & {types.NA, types.NN, types.NS} and n1[2] & {types.NO, types.NB, types.NM}:
@@ -596,7 +660,10 @@ class tree_paths_t:
         if not txt or not segs:
             return []
         if len(segs) == 1:
-            return list(segs)
+            if rst is None:
+                return list(segs)
+            rst.extend(segs)
+            return rst
 
         nexts = tree_paths_t._take_first(0, segs)
         seg = (0, segs[nexts[0]][0], types.tags_NA)
@@ -615,96 +682,98 @@ class tree_paths_t:
         return self._take(rst, txt, segs, showdbg)  # 提取最终结果
 
 
-def split_nt_paths(segs, slen=10):
-    """拆分过长的nt路径,避免寻径递归性能低下"""
-    sl = len(segs)
-
-    def _find_next(pos, n, typ):
-        """在segs的pos之后的n个节点内查找typ类型的分段.返回值:新的pos,或-1未找到"""
-        r = -1
-        for i in range(pos, min(pos + n, sl)):
-            pseg = segs[i - 1] if i else None
-            if pseg and pseg[1] < segs[i][0]:
-                return r  # 出现了断裂的分段
-            if segs[i][2] & typ:
-                r = i
-        return r
-
-    def _find_segs(bpos):
-        epos = bpos
-        while epos < sl:
-            seg = segs[epos]
-            if epos:  # 先判断是否断裂
-                ppos = epos - 1
-                pseg = segs[ppos]
-                if pseg[1] < seg[0] and not find_left(segs, seg, epos - 2, can_cross=True):
-                    return epos  # 出现了断裂的分段
-
-            if epos - bpos >= slen:  # 再判断是否过长
-                if epos + 1 < sl:
-                    nseg = segs[epos + 1]
-                    if nseg[0] < seg[1] or find_left(segs, nseg, epos - 1, 4, True) or (nseg[0] == seg[1] and nseg[2] & {types.NM, types.NO, types.NB}) or seg[2] & {types.NU, types.NA}:
-                        epos += 1
-                        continue
-
-                return epos + 1
-
-            if seg[2] & {types.NM, types.NO, types.NB}:  # 判断是否为特征尾缀
-                next = _find_next(epos + 1, 4, {types.NM, types.NO, types.NB})
-                if next == -1:
-                    if epos + 1 < sl and find_left(segs, segs[epos + 1], epos - 1, can_cross=True):
-                        epos += 1
-                        continue
-                    return epos + 1
-                elif next == epos + 1:
-                    if segs[next][0] <= seg[1]:
-                        epos += 1
-                        continue
-                    return epos + 1
-                else:
-                    epos = next
-                    continue
-
-            epos += 1
-        return sl
-
-    rst = []
-    bpos = 0
-    epos = 0
-    while epos < sl:
-        epos = _find_segs(bpos + 1)
-        rst.append((bpos, epos))
-        bpos = epos
-    return rst
-
-
-def find_nt_paths(txt, segs, dbg=None, rst=None):
+def find_nt_paths(txt, segs, dbg=None, rst=None, splen=10):
     """从segs匹配结果列表中,查找构造nt名称的最佳路径rst"""
-    tp = tree_paths_t()
-    if len(segs) <= 10:  # 不是特别长的分段,可以直接解析.
-        return tp.find(txt, segs, dbg, rst)
+    trees = tree_paths_t()
+    if len(segs) <= splen:  # 不是特别长的分段,可以直接解析.
+        return trees.find(txt, segs, dbg, rst)
+
+    def split_nt_paths(segs, splen):
+        """拆分过长的nt路径,避免寻径递归性能低下"""
+        sl = len(segs)
+
+        def _find_next(pos, n, typ):
+            """在segs的pos之后的n个节点内查找typ类型的分段.返回值:新的pos,或-1未找到"""
+            r = -1
+            for i in range(pos, min(pos + n, sl)):
+                pseg = segs[i - 1] if i else None
+                if pseg and pseg[1] < segs[i][0]:
+                    return r  # 出现了断裂的分段
+                if segs[i][2] & typ:
+                    r = i
+            return r
+
+        def _find_segs(bpos, nlen=4):
+            epos = bpos
+            while epos < sl:
+                seg = segs[epos]
+                if epos:  # 先判断是否断裂
+                    ppos = epos - 1
+                    pseg = segs[ppos]
+                    if pseg[1] < seg[0] and not find_left(segs, seg, epos - 2, can_cross=True):
+                        return epos  # 出现了断裂的分段
+
+                if epos - bpos >= splen:  # 再判断是否过长
+                    if epos + 1 < sl:
+                        nseg = segs[epos + 1]
+                        if find_left(segs, nseg, epos - 1, 4, True) or (seg[1] == nseg[0] and nseg[2] & {types.NM, types.NO, types.NB}) or seg[2] & {types.NU, types.NA}:
+                            epos += 1
+                            continue
+                        if nseg[0] < seg[1] and seg[1] - seg[0] <= 3 and not seg[2] & {types.NZ, types.NM}:
+                            epos += 1
+                            continue
+
+                    return epos + 1
+
+                if seg[2] & {types.NM, types.NO, types.NB}:  # 判断是否为特征尾缀
+                    next = _find_next(epos + 1, nlen, {types.NM, types.NO, types.NB})
+                    if next == -1:
+                        if epos + 1 < sl and find_left(segs, segs[epos + 1], epos - 1, can_cross=True):
+                            epos += 1
+                            continue
+                        return epos + 1
+                    elif next == epos + 1:
+                        if segs[next][0] <= seg[1]:
+                            epos += 1
+                            continue
+                        return epos + 1
+                    else:
+                        epos = next
+                        continue
+
+                epos += 1
+            return sl
+
+        rst = []
+        bpos = 0
+        epos = 0
+        while epos < sl:
+            epos = _find_segs(bpos + 1)
+            rst.append((bpos, epos))
+            bpos = epos
+        return rst
 
     # 长分段,进行必要的拆分处理,避免深度递归耗尽内存.
-    sps = split_nt_paths(segs)
+    sps = split_nt_paths(segs, splen)
     sps_size = len(sps)
     if sps_size == 1:
-        return tp.find(txt, segs, dbg, rst)
+        return trees.find(txt, segs, dbg, rst)
 
-    def skip(sr, lseg):
-        """基于rst[-1]与sr的首部进行拼接调整"""
-        ri = find_right(sr, lseg, 0, 4)
+    def skip(lseg, subs):
+        """基于rst[-1]与subs的首部进行拼接调整"""
+        ri = find_right(subs, lseg, 0, 4)
         if ri == 1:
             return
         elif ri == 0:
-            while sr:
-                seg = sr[0]
+            while subs:
+                seg = subs[0]
                 if lseg[0] <= seg[0] and seg[1] <= lseg[1]:
-                    sr.pop(0)  # 如果新段的首部完全被旧段的尾部包含,则丢弃
+                    subs.pop(0)  # 如果新段的首部完全被旧段的尾部包含,则丢弃
                 else:
                     return
             return
         for i in range(ri - 1):
-            sr.pop(0)
+            subs.pop(0)
 
     def find_maxpos(idxlst):
         """在分段索引列表idxlst中,查找文本偏移最大的位置"""
@@ -722,9 +791,9 @@ def find_nt_paths(txt, segs, dbg=None, rst=None):
         stxt = txt[:find_maxpos(idxlst)]
         subs = segs[idxlst[0]:idxlst[1]]
         if rst:
-            skip(subs, rst[-1])
-        rst.extend(tp.find(stxt, subs, dbg))  # 记录每个分段中的最佳路径结果
-        tp.clear()
+            skip(rst[-1], subs)
+        rst.extend(trees.find(stxt, subs, dbg))  # 记录每个分段中的最佳路径结果
+        trees.clear()
     return rst
 
 # segs = [(0, 2, {('NS', 146), ('NS2', 144)}), (1, 3, {('NN', 133)}), (2, 4, {('NN', 133)}), (2, 5, {('NN', 133)}), (3, 5, {('NA', 132)}), (4, 6, {('NN', 133)}), (5, 7, {('NN', 133)}), (6, 8, {('NN', 133)}), (7, 9, {('NN', 133)}), (7, 10, {('NO', 135)}), (8, 10, {('NO', 135)}), (9, 11, {('NN', 133)}), (10, 12, {('NZ', 150)}), (12, 16, {('NM', 154)}), (16, 18, {('NA', 132)}), (18, 24, {('NU', 134)}), (18, 25, {('NO', 135)}), (19, 21, {('NA', 132)}), (22, 24, {('NA', 132)}), (24, 25, {('NO', 135)})]
