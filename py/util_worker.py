@@ -3,6 +3,7 @@
     multiprocessing.Process 依靠pickle进行内存状态的复制与恢复,所以在start之前不能有"环状"的复杂数据结构.
 """
 import multiprocessing
+import threading
 
 
 def take_rst(que, maxsize=None):
@@ -76,7 +77,7 @@ def cb_worker(arg_work, widx, que_tasks: multiprocessing.Queue, que_results: mul
 class manager_t:
     """任务管理器"""
 
-    def __init__(self, cb_worker, cb_main=None, arg_work=None, arg_main=None, workers=4, maxque=0):
+    def __init__(self, cb_worker, cb_main=None, arg_work=None, arg_main=None, workers=4, maxque=0, is_thread=False):
         """初始化,提供必要的工作环境
             cb_main: 生产者工作函数
             cb_worker: 消费者工作函数
@@ -89,13 +90,35 @@ class manager_t:
         self._workers = []
         self._puts_dat = 0  # 推送的数据数量
         self._gets_rst = 0  # 提取的结果数量
-        if cb_main:
-            self._main = multiprocessing.Process(target=cb_main, args=(arg_main, self.que_dat, self.que_rst))
+        if is_thread:
+            def dummy(w):
+                """补充用于兼容进程对象的接口方法"""
+
+                def empty():
+                    pass
+
+                w.__dict__['close'] = empty
+                w.__dict__['terminate'] = empty
+
+            if cb_main:
+                self._main = threading.Thread(target=cb_main, args=(arg_main, self.que_dat, self.que_rst))
+                dummy(self._main)
+            else:
+                self._main = None
+
+            for i in range(workers):
+                w = threading.Thread(target=cb_worker, args=(arg_work, i, self.que_dat, self.que_rst))
+                self._workers.append(w)
+                dummy(w)
         else:
-            self._main = None
-        for i in range(workers):
-            w = multiprocessing.Process(target=cb_worker, args=(arg_work, i, self.que_dat, self.que_rst))
-            self._workers.append(w)
+            if cb_main:
+                self._main = multiprocessing.Process(target=cb_main, args=(arg_main, self.que_dat, self.que_rst))
+            else:
+                self._main = None
+
+            for i in range(workers):
+                w = multiprocessing.Process(target=cb_worker, args=(arg_work, i, self.que_dat, self.que_rst))
+                self._workers.append(w)
 
     def start(self):
         """启动全部的任务进程"""
