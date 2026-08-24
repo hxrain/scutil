@@ -124,7 +124,7 @@ class tree_paths_t:
             return find_left(segs, seg, sidx - 1, can_cross=True) == 0
 
         def left_seg(segs, nidx, bes, tags, steps=3):
-            """在segs分段列表中从nidx向前查找(b,e)位置列表bes是否存在tags类型分段"""
+            """在segs分段列表中从nidx向前查找,位置列表bes是否存在tags类型分段"""
             if not segs:
                 return False
             end = max(-1, -1 if nidx == steps else nidx - steps)
@@ -136,8 +136,21 @@ class tree_paths_t:
                     return True
             return False
 
+        def right_seg(segs, nidx, bes, tags, steps=3):
+            """在segs分段列表中从nidx向后查找,位置列表bes是否存在tags类型分段"""
+            if not segs:
+                return False
+
+            for i in range(nidx, len(segs)):
+                seg = segs[i]
+                if seg[0] > bes[0][0]:
+                    return False
+                if (seg[0], seg[1]) in bes and seg[2] & tags:
+                    return True
+            return False
+
         def find_segs(segs, nidx, b, e, tags, steps=3):
-            """在segs分段列表中从nidx向前或向后查找(b,e)位置是否存在tags类型分段"""
+            """在segs分段列表中从nidx向前或向后查找b或e的位置是否存在tags类型分段"""
             if not segs:
                 return False
             end = max(-1, -1 if nidx == steps else nidx - steps)
@@ -169,14 +182,13 @@ class tree_paths_t:
                 return csegt + 1, cseg_len  # 足够长的特定类别分段,升分级
             elif nidx and cseg_len >= 4 and cseg[2] & {types.NZ, types.NS, types.NH} and find_segs(segs, nidx, cseg[0], cseg[1], {types.NO, types.NM, types.NB}):
                 csegt = tree_paths_t.score_maps['M']  # 含有MOB特征的分段,提高分值
+            elif cseg_len >= 4 and cseg[2] & {types.NM, types.NO, types.NB} and find_segs(segs, nidx, cseg[0], cseg[1] - 1, {types.NO, types.NM, types.NB}):
+                return csegt + 1, cseg_len  # 足够长的特定类别分段,升分级
             elif cseg_len >= 4 and cseg[2] & {types.NN, types.NH}:
                 return csegt + 1, cseg_len  # 足够长的特定类别分段,升分级
 
             pseg_len = pseg[1] - pseg[0]
             pc_cross = pseg[1] - cseg[0]
-            cseg_word2 = txt[cseg[0]:cseg[0] + 2]
-            cseg_word0 = txt[cseg[0]]
-            cseg_wordt = txt[cseg[1] - 1]
             cseg_word = txt[cseg[0]:cseg[1]]
             aid = china_area_id.map_area_ids.get(cseg_word, {})
 
@@ -186,31 +198,33 @@ class tree_paths_t:
                         return True
                 return False
 
-            if (cseg_len >= 2 and _is_city(aid)) or (cseg_len ==2 and types.FS in cseg[2]) or (cseg_len >= 3 and aid):
-                return csegt + 1, cseg_len  # 较长的内置省市区县名称,升分级
+            if cseg_len == 2 and (_is_city(aid) or (types.FS in cseg[2] and not right_seg(segs, nidx, [(cseg[0], cseg[1] + 1)], {types.NO, types.NM, types.NB, types.NS, types.NH}))):
+                return csegt + 1, cseg_len  # 较短的内置省市区县名称,或外置NHFS分段(在特定情况下),升分级
+            elif (cseg_len >= 3 and aid and cseg_word[-2:] != '门市'):
+                return csegt + 2, cseg_len  # 较长的内置省市区县名称(排除特定地名),升分级
 
             if cseg_len >= 3 and types.FS in cseg[2] and not find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NS):
                 csegt += 1  # 被额外标注FS的NH类型,在不覆盖已有NS分段的时候,升分级
-            elif cseg[2] & {types.NO, types.NM, types.NB} and (2 <= cseg_len <= 3 or cseg_word2 == '中心'):
+            elif cseg[2] & {types.NO, types.NM, types.NB} and (2 <= cseg_len <= 3 or cseg_word[:2] == '中心'):
                 csegt += 1
             elif cseg_len == 3 and pc_cross == 1 and types.NZ in cseg[2]:
                 csegt += 1
             elif cseg_len == 3 and pseg_len == 2 and pseg[1] == cseg[0] and cseg[2] & {types.NN, types.NH} and types.FS in pseg[2]:
                 csegt += 1  # 前面的分段带有FS标记,则当前分段升分级
-            elif cseg[2] & {types.NS, types.NH} and cseg_len >= 3 and cseg_wordt in {'省', '市', '区', '州', '盟', '县', '乡', '镇'}:
+            elif cseg[2] & {types.NS, types.NH} and cseg_len >= 3 and (cseg_word[-1] in {'省', '市', '区', '州', '盟', '县', '乡', '镇'} or cseg_word[-2:] == '县城'):
                 csegt += 1  # 带有完整地名尾缀特征字的分段,升分级
             elif cseg[2] & {types.NA, types.NN}:
-                if cseg_len == 2 and pc_cross == 1 and cseg_word0 in tree_paths_t.std_ns_tails:
+                if cseg_len == 2 and pc_cross == 1 and cseg_word[0] in tree_paths_t.std_ns_tails:
                     csegt = tree_paths_t.score_maps['A'] - 1  # 弱化'镇英'等地名前缀双字词汇的标准分
-                elif cseg_len >= 3 and (cseg_wordt in tree_paths_t.ext_tail_chars or find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NH)) or find_segs(segs, nidx, cseg[0] + 1, cseg[1], types.tags_NH):
+                elif cseg_len >= 3 and (cseg_word[-1] in tree_paths_t.ext_tail_chars or find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NH)) or find_segs(segs, nidx, cseg[0] + 1, cseg[1], types.tags_NH):
                     csegt = tree_paths_t.score_maps['N'] + 1  # 强化'王七店'等NT尾缀特征三字词汇的标准分,强化覆盖NH分段的NN分段标准分.
             elif cseg[2] & {types.NZ, types.NH}:
-                if cseg_len == 2 and types.NS in pseg[2] and cseg_word0 in tree_paths_t.std_ns_tails:
+                if cseg_len == 2 and types.NS in pseg[2] and cseg_word[0] in tree_paths_t.std_ns_tails:
                     csegt += 1  # "枣庄|市立",升分级
                 elif cseg_len <= 3 and pseg[1] == cseg[0] and pseg_len >= 2 and pseg[2] & {types.NO, types.NM, types.NB}:
                     if left_seg(segs, nidx, [(pseg[0], cseg[0] + 1)], {types.NO, types.NM, types.NB}):
                         csegt += 1  # "小学|校园",升分级
-            elif types.NU in cseg[2] and cseg_len >= 3 and cseg_word0 == '第':
+            elif types.NU in cseg[2] and cseg_len >= 3 and cseg_word[0] == '第':
                 csegt += 1
 
             return csegt, cseg_len
