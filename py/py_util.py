@@ -3,7 +3,6 @@
 import inspect
 import re
 import sys
-import tracemalloc
 import traceback
 
 
@@ -53,64 +52,6 @@ def get_curr_func_params(drop_self=True):
                 rst.append(p)
     return rst
 
-
-class tramem_mgr:
-    """内存快照分析管理器,便于对比两次快照中的内存增量,快速发现内存泄露"""
-
-    def __init__(self, exclude_std=True, min_size=1024, frames=1):
-        self.snap1 = None  # 快照槽位1
-        self.snap2 = None  # 快照槽位2
-        self.min_size = min_size
-
-        self.filters = []  # 定义过滤器,可丢弃不关注的信息
-        if exclude_std:
-            self.filters.append(tracemalloc.Filter(False, '*python*'))
-            self.filters.append(tracemalloc.Filter(False, '<frozen importlib._bootstrap_external>'))
-            self.filters.append(tracemalloc.Filter(False, "<frozen importlib._bootstrap>"))
-            self.filters.append(tracemalloc.Filter(False, "<unknown>"))
-            self.filters.append(tracemalloc.Filter(False, '<string>'))
-            self.filters.append(tracemalloc.Filter(False, '*tracemalloc.*'))
-            self.filters.append(tracemalloc.Filter(False, '*pycharm*'))
-
-        self.init(frames)
-
-    def init(self, frames=1):
-        """初始化快照管理器,并捕捉最初的状态"""
-        tracemalloc.start(frames)
-        self.capture(1)
-
-    def capture(self, idx=1):
-        """捕捉最新的快照到指定的槽位"""
-        self.__dict__['snap%d' % idx] = tracemalloc.take_snapshot().filter_traces(self.filters)
-
-    def comp(self, i1, i2):
-        """比较给定的两个槽位的快照,得到比较的结果"""
-        s1 = self.__dict__['snap%d' % i1]
-        s2 = self.__dict__['snap%d' % i2]
-        if s2 is None or s1 is None:
-            return 'next'
-        top_stats = s2.compare_to(s1, 'lineno')
-        rst = []
-        for l in top_stats:
-            if l.size < self.min_size and l.size_diff < self.min_size:
-                continue
-            rst.append(str(l))
-
-        return '\n'.join(rst)
-
-    def take(self, idx):
-        """快捷方法,抓取指定的快照,并进行前后槽位的快照比较,得到差异结果"""
-        idx = int(idx)
-        if idx in {1, 2}:
-            self.capture(idx)
-        else:
-            return 'bad snap idx. only 1 or 2.'
-        if idx == 2:
-            stats = self.comp(idx - 1, idx)
-        else:
-            stats = 'wait take snap 2'
-
-        return stats
 
 
 def loop_globals(limit=4000):
