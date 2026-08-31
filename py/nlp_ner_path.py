@@ -216,6 +216,10 @@ class tree_paths_t:
             elif cseg[2] & {types.NA, types.NN}:
                 if cseg_len == 2 and pc_cross == 1 and cseg_word[0] in tree_paths_t.std_ns_tails:
                     csegt = tree_paths_t.score_maps['A'] - 1  # 弱化'镇英'等地名前缀双字词汇的标准分
+                elif cseg_len == 3 and find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NH) and find_segs(segs, nidx, cseg[0] + 1, cseg[1], types.tags_NH):
+                    csegt = tree_paths_t.score_maps['N'] + 1
+                elif cseg_len == 3 and find_segs(segs, nidx, cseg[0], cseg[1] - 1, {types.FS, types.NS}):
+                    pass
                 elif cseg_len >= 3 and (cseg_word[-1] in tree_paths_t.ext_tail_chars or find_segs(segs, nidx, cseg[0], cseg[1] - 1, types.tags_NH)) or find_segs(segs, nidx, cseg[0] + 1, cseg[1], types.tags_NH):
                     csegt = tree_paths_t.score_maps['N'] + 1  # 强化'王七店'等NT尾缀特征三字词汇的标准分,强化覆盖NH分段的NN分段标准分.
             elif cseg[2] & {types.NZ, types.NH}:
