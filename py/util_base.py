@@ -1570,6 +1570,21 @@ def text_file_drops(fname, xname, encoding='utf-8', oname=None):
     except Exception as e:
         return ei(e)
 
+def text_file_repeats(fname, xname, encoding='utf-8', oname=None):
+    """提取fname文件中与xname文件内容相同的行.返回值:''正常,否则为错误信息"""
+    try:
+        exs, err = load_as_set(xname, encoding)
+        if err:
+            return err
+
+        def cb(line):
+            if line in exs:
+                return line
+            return ''
+
+        return text_file_unrepeat(fname, encoding, oname, cb)
+    except Exception as e:
+        return ei(e)
 
 def str_ins(txt, val, pos=None):
     """在txt串的pos位置前插入新值val.
